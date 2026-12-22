@@ -158,15 +158,19 @@ end
 
 -- Read-only inspection of a native recipe or existing recipe name.
 -- Works with legacy result, Factorio 2.1 results, and difficulty variants.
-function Recipe.produces(recipe, name)
+---@param recipe table|string|nil
+---@param name string|nil
+---@param product_type string|nil
+---@return boolean
+function Recipe.produces(recipe, name, product_type)
   if type(recipe) == "string" then
     recipe = data.raw.recipe and data.raw.recipe[recipe]
   end
   if not recipe or not name then return false end
   for _, variant in ipairs(variants(recipe)) do
-    if variant.result == name then return true end
+    if variant.result == name and (product_type == nil or product_type == "item") then return true end
     for _, result in ipairs(variant.results or {}) do
-      if entry_name(result) == name then return true end
+      if entry_name(result) == name and (product_type == nil or (result.type or "item") == product_type) then return true end
     end
   end
   return false
