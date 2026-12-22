@@ -54,6 +54,8 @@ Ingredient and category setters apply to normal and expensive variants when they
 
 Built-in science codes: `R G B M P Y W V F A C S`.
 
+Technology cost methods clear `research_trigger`.
+
 ### `lib/science`
 
 Science-pack discovery and composition with `exists`, `add_pack`, `add_existing`,

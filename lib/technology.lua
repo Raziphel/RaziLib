@@ -86,6 +86,7 @@ Technology.cloneInto = Technology.clone
 
 local function unit(self)
   self._prototype.unit = Core.deepcopy(self._prototype.unit or { count = 1, ingredients = {}, time = 30 })
+  self._prototype.research_trigger = nil
   return self._prototype.unit
 end
 
