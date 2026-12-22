@@ -3,14 +3,18 @@ local Collections = {}
 
 function Collections.contains(list, value, key)
   for _, entry in pairs(list or {}) do
-    if (key and entry[key] or entry) == value then return true end
+    local current = entry
+    if key and entry[key] ~= nil then current = entry[key] end
+    if current == value then return true end
   end
   return false
 end
 
 function Collections.append_unique(list, value, key)
   list = list or {}
-  if not Collections.contains(list, key and value[key] or value, key) then
+  local identity = value
+  if key and value[key] ~= nil then identity = value[key] end
+  if not Collections.contains(list, identity, key) then
     list[#list + 1] = value
   end
   return list
