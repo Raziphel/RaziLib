@@ -1,4 +1,19 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.3.4
+Date: 2026-12-22
+  Bugfixes:
+    - [collections] contains and append_unique compare fields that are false
+    - [recipe] editing a recipe no longer changes others that share its ingredients or results
+    - [recipe] ingredients and results given without a type become items
+    - [recipe] produces can tell an item from a fluid with the same name
+    - [recipe] replace_ingredient leaves a recipe without the old ingredient unchanged
+    - [recipe] unlock_with disables a recipe that the technology already unlocks
+    - [science] fluids named like a science pack are not collected as science packs
+    - [storage] get and update accept false as the fallback
+    - [technology] add_effect keeps effects that differ only in their target, such as unlocks of two planets
+    - [technology] editing a technology no longer changes others that share its prerequisites, effects or cost
+    - [technology] setting a research cost removes the research trigger
+---------------------------------------------------------------------------------------------------
 Version: 1.3.3
 Date: 2026-11-20
   Locale:
