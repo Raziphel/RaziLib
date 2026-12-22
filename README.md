@@ -76,8 +76,9 @@ which prevents unrelated mods from sharing runtime state accidentally.
 
 ## Testing
 
-Run `lua tests/run.lua` for the pure-Lua suite. Consumer mods should additionally
-run Factorio with `--dump-data` to validate actual prototypes and dependencies.
+Run `lua tests/run.lua` for the pure-Lua suite. CI runs this suite on every pull
+request and every push to `main`. Consumer mods should additionally run Factorio
+with `--dump-data` to validate actual prototypes and dependencies.
 
 ## Releases
 

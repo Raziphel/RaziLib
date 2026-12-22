@@ -48,6 +48,9 @@ jobs:
           PYCODE
       - name: Check the mod
         uses: GreenTech-Solutions/factorio-mod-tools@fc3c45f575c6feb770f7a082ea47cc0367147ee9 # v1.3.0
+      # The pinned factorio-mod-tools action installs Lua 5.2 with lua/setup.sh.
+      - name: Run the Lua tests
+        run: ~/.local/share/factorio-lua/5.2/bin/lua tests/run.lua
 
   release:
     name: release
