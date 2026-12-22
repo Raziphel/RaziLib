@@ -234,7 +234,20 @@ function methods:has_ingredient(name, ingredient_type)
 end
 
 function methods:replace_ingredient(old_name, replacement)
-  return self:remove_ingredient(old_name):upsert_ingredient(replacement)
+  local addition = normalized_entry(replacement, "item")
+  return apply_variants(self, function(variant)
+    local found = false
+    for _, ingredient in pairs(variant.ingredients or {}) do
+      if entry_name(ingredient) == old_name then found = true break end
+    end
+    if not found then return end
+    local filtered = {}
+    for _, ingredient in pairs(variant.ingredients or {}) do
+      if entry_name(ingredient) ~= old_name then filtered[#filtered + 1] = ingredient end
+    end
+    variant.ingredients = filtered
+    upsert_entry(variant.ingredients, addition, math.max)
+  end)
 end
 
 function methods:add_result(spec, amount, result_type)

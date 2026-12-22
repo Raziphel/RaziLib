@@ -45,6 +45,8 @@ Wrappers proxy ordinary prototype fields, so `Recipe.get("x").ingredients` works
 
 Ingredient and category setters apply to normal and expensive variants when they exist. Product normalization migrates legacy probability and freshness fields to Factorio 2.1's product-level representation.
 
+`replace_ingredient` changes only variants containing the old ingredient.
+
 ### `lib/technology`
 
 - `get`, `optional`, `exists`, `first_existing`, `first_existing_name`, `clone`, `register_science`
