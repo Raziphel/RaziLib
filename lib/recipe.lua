@@ -14,7 +14,11 @@ end
 
 local function normalized_entry(spec, default_type)
   if type(spec) == "string" then return { type = default_type or "item", name = spec, amount = 1 } end
-  if spec.name or spec.type then return Core.deepcopy(spec) end
+  if spec.name or spec.type then
+    local entry = Core.deepcopy(spec)
+    if entry.name and entry.type == nil then entry.type = default_type or "item" end
+    return entry
+  end
   return { type = default_type or "item", name = spec[1], amount = spec[2] or 1 }
 end
 
