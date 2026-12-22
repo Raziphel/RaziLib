@@ -13,6 +13,21 @@ local science_codes = {
   C = "cryogenic-science-pack", S = "promethium-science-pack",
 }
 local science_order = { "R", "G", "B", "M", "P", "Y", "W", "V", "F", "A", "C", "S" }
+local ignored_effect_fields = { icon = true, icons = true, icon_size = true, hidden = true }
+
+---@param left any
+---@param right any
+local function equal_effect_value(left, right)
+  if type(left) ~= type(right) then return false end
+  if type(left) ~= "table" then return left == right end
+  for field, value in pairs(left) do
+    if not equal_effect_value(value, right[field]) then return false end
+  end
+  for field in pairs(right) do
+    if left[field] == nil then return false end
+  end
+  return true
+end
 
 local function requested_name(self_or_name, maybe_name) return maybe_name or self_or_name end
 
@@ -158,9 +173,18 @@ end
 
 function methods:add_effect(effect, identity)
   local key = identity or function(candidate)
-    return candidate.type == effect.type
-      and candidate.recipe == effect.recipe
-      and candidate.modifier == effect.modifier
+    if candidate.recipe ~= nil or effect.recipe ~= nil then
+      return candidate.type == effect.type
+        and candidate.recipe == effect.recipe
+        and candidate.modifier == effect.modifier
+    end
+    for field, value in pairs(effect) do
+      if not ignored_effect_fields[field] and not equal_effect_value(value, candidate[field]) then return false end
+    end
+    for field in pairs(candidate) do
+      if not ignored_effect_fields[field] and effect[field] == nil then return false end
+    end
+    return true
   end
   for _, candidate in pairs(self._prototype.effects or {}) do
     if key(candidate) then return self end
