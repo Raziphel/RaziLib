@@ -340,6 +340,7 @@ function methods:unlock_with(technology_name)
   if not technology then error("Technology '" .. technology_name .. "' not found", 2) end
   for _, effect in pairs(technology.effects or {}) do
     if effect.type == "unlock-recipe" and effect.recipe == self._name then
+      self:disable()
       return self
     end
   end
