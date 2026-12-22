@@ -1,6 +1,7 @@
 -- Technology-graph algorithms shared by Factorio data-stage consumers.
 -- No automatic gameplay edits, mod references or mutable module-global caches.
 local Graph = {}
+local Core = require("__razi_lib__/lib/core")
 
 -- Iterative traversal avoids Lua stack exhaustion on very large tech packs.
 -- Like Factorio's prerequisite relation, a node reaches itself even when it
@@ -77,8 +78,8 @@ function Graph.add_prerequisite(technologies, target, parent)
   if not (node and technologies[parent]) or target == parent
     or Graph.reaches(technologies, parent, target)
     or Graph.reaches(technologies, target, parent) then return false end
-  node.prerequisites = node.prerequisites or {}
-  node.prerequisites[#node.prerequisites + 1] = parent
+  local prerequisites = Core.copy_list(node, "prerequisites")
+  prerequisites[#prerequisites + 1] = parent
   return true
 end
 

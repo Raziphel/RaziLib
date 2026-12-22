@@ -27,6 +27,16 @@ function Core.deepcopy(value)
   return setmetatable(copy, getmetatable(value))
 end
 
+---@param owner table
+---@param field string
+---@return table
+function Core.copy_list(owner, field)
+  local copy = {}
+  for index, value in pairs(owner[field] or {}) do copy[index] = value end
+  owner[field] = copy
+  return copy
+end
+
 function Core.clamp(value, minimum, maximum)
   if value < minimum then return minimum end
   if value > maximum then return maximum end
