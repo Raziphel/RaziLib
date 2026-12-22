@@ -14,7 +14,11 @@ end
 
 local function normalized_entry(spec, default_type)
   if type(spec) == "string" then return { type = default_type or "item", name = spec, amount = 1 } end
-  if spec.name or spec.type then return Core.deepcopy(spec) end
+  if spec.name or spec.type then
+    local entry = Core.deepcopy(spec)
+    if entry.name and entry.type == nil then entry.type = default_type or "item" end
+    return entry
+  end
   return { type = default_type or "item", name = spec[1], amount = spec[2] or 1 }
 end
 
@@ -55,10 +59,33 @@ end
 
 local function normalize_products(recipe)
   for _, variant in ipairs(variants(recipe)) do
+    if variant.results and (variant.result_is_always_fresh ~= nil or variant.reset_freshness_on_craft ~= nil) then
+      variant.results = Core.deepcopy(variant.results)
+    end
     normalize_product_list(variant.results, variant)
     variant.result_is_always_fresh = nil
     variant.reset_freshness_on_craft = nil
   end
+end
+
+---@param ingredients table
+---@param addition table
+---@param combine_amount function
+local function upsert_entry(ingredients, addition, combine_amount)
+  for index, ingredient in pairs(ingredients or {}) do
+    if entry_name(ingredient) == addition.name and (ingredient.type or "item") == (addition.type or "item") then
+      local copy = Core.deepcopy(ingredient)
+      ingredients[index] = copy
+      copy.name = entry_name(copy)
+      copy.type = copy.type or "item"
+      copy.amount = combine_amount(copy.amount or copy[2] or 0, addition.amount or 1)
+      copy[1] = nil
+      copy[2] = nil
+      return ingredients
+    end
+  end
+  ingredients[#ingredients + 1] = Core.deepcopy(addition)
+  return ingredients
 end
 
 local function apply_variants(self, callback)
@@ -131,15 +158,19 @@ end
 
 -- Read-only inspection of a native recipe or existing recipe name.
 -- Works with legacy result, Factorio 2.1 results, and difficulty variants.
-function Recipe.produces(recipe, name)
+---@param recipe table|string|nil
+---@param name string|nil
+---@param product_type string|nil
+---@return boolean
+function Recipe.produces(recipe, name, product_type)
   if type(recipe) == "string" then
     recipe = data.raw.recipe and data.raw.recipe[recipe]
   end
   if not recipe or not name then return false end
   for _, variant in ipairs(variants(recipe)) do
-    if variant.result == name then return true end
+    if variant.result == name and (product_type == nil or product_type == "item") then return true end
     for _, result in ipairs(variant.results or {}) do
-      if entry_name(result) == name then return true end
+      if entry_name(result) == name and (product_type == nil or (result.type or "item") == product_type) then return true end
     end
   end
   return false
@@ -169,15 +200,8 @@ function methods:add_ingredient(spec, amount, ingredient_type)
     and { type = ingredient_type or "item", name = spec, amount = amount or 1 }
     or normalized_entry(spec, "item")
   return apply_variants(self, function(variant)
-    variant.ingredients = variant.ingredients or {}
-    for _, ingredient in pairs(variant.ingredients) do
-      if entry_name(ingredient) == addition.name and (ingredient.type or "item") == (addition.type or "item") then
-        ingredient.amount = (ingredient.amount or ingredient[2] or 0) + (addition.amount or 1)
-        ingredient[2] = nil
-        return
-      end
-    end
-    variant.ingredients[#variant.ingredients + 1] = Core.deepcopy(addition)
+    local ingredients = Core.copy_list(variant, "ingredients")
+    upsert_entry(ingredients, addition, function(current, requested) return current + requested end)
   end)
 end
 
@@ -185,15 +209,8 @@ function methods:upsert_ingredient(spec, minimum_amount)
   local addition = normalized_entry(spec, "item")
   if minimum_amount then addition.amount = minimum_amount end
   return apply_variants(self, function(variant)
-    variant.ingredients = variant.ingredients or {}
-    for _, ingredient in pairs(variant.ingredients) do
-      if entry_name(ingredient) == addition.name and (ingredient.type or "item") == (addition.type or "item") then
-        ingredient.amount = math.max(ingredient.amount or ingredient[2] or 0, addition.amount or 1)
-        ingredient[2] = nil
-        return
-      end
-    end
-    variant.ingredients[#variant.ingredients + 1] = Core.deepcopy(addition)
+    local ingredients = Core.copy_list(variant, "ingredients")
+    upsert_entry(ingredients, addition, math.max)
   end)
 end
 
@@ -225,7 +242,20 @@ function methods:has_ingredient(name, ingredient_type)
 end
 
 function methods:replace_ingredient(old_name, replacement)
-  return self:remove_ingredient(old_name):upsert_ingredient(replacement)
+  local addition = normalized_entry(replacement, "item")
+  return apply_variants(self, function(variant)
+    local found = false
+    for _, ingredient in pairs(variant.ingredients or {}) do
+      if entry_name(ingredient) == old_name then found = true break end
+    end
+    if not found then return end
+    local filtered = {}
+    for _, ingredient in pairs(variant.ingredients or {}) do
+      if entry_name(ingredient) ~= old_name then filtered[#filtered + 1] = ingredient end
+    end
+    variant.ingredients = filtered
+    upsert_entry(variant.ingredients, addition, math.max)
+  end)
 end
 
 function methods:add_result(spec, amount, result_type)
@@ -234,7 +264,8 @@ function methods:add_result(spec, amount, result_type)
     or normalized_entry(spec, "item")
   return apply_variants(self, function(variant)
     normalize_legacy_result(variant)
-    variant.results[#variant.results + 1] = Core.deepcopy(addition)
+    local results = Core.copy_list(variant, "results")
+    results[#results + 1] = Core.deepcopy(addition)
   end)
 end
 
@@ -327,12 +358,15 @@ end
 
 function methods:unlock_with(technology_name)
   local technology = data.raw.technology and data.raw.technology[technology_name]
-  assert(technology, "Technology '" .. technology_name .. "' not found")
-  technology.effects = technology.effects or {}
-  for _, effect in pairs(technology.effects) do
-    if effect.type == "unlock-recipe" and effect.recipe == self._name then return self end
+  if not technology then error("Technology '" .. technology_name .. "' not found", 2) end
+  for _, effect in pairs(technology.effects or {}) do
+    if effect.type == "unlock-recipe" and effect.recipe == self._name then
+      self:disable()
+      return self
+    end
   end
-  technology.effects[#technology.effects + 1] = { type = "unlock-recipe", recipe = self._name }
+  local effects = Core.copy_list(technology, "effects")
+  effects[#effects + 1] = { type = "unlock-recipe", recipe = self._name }
   self:disable()
   return self
 end

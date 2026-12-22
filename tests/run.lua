@@ -279,4 +279,237 @@ test("deep technology chain avoids recursive stack overflow", function()
   assert(Graph.find_cycle(graph)~=nil)
 end)
 
+test("graph prerequisite insertion isolates shared lists and refusals", function()
+  local shared = { "graph-parent" }
+  local graph = {
+    graph_target = { prerequisites = shared },
+    graph_neighbor = { prerequisites = shared },
+    graph_parent = { prerequisites = {} },
+  }
+  assert(Graph.add_prerequisite(graph, "graph_target", "graph_parent"))
+  assert(#graph.graph_target.prerequisites == 2)
+  assert(#graph.graph_neighbor.prerequisites == 1)
+  local before = graph.graph_neighbor.prerequisites
+  assert(not Graph.add_prerequisite(graph, "graph_target", "graph_parent"))
+  local current = graph.graph_neighbor.prerequisites
+  assert(rawequal(current, before) and #before == 1)
+end)
+
+test("technology prerequisite insertion isolates shared lists", function()
+  local shared_prerequisites = { "tech-parent" }
+  data.raw.technology.tech_target = { type = "technology", name = "tech_target", prerequisites = shared_prerequisites,
+    unit = { count = 1, ingredients = {}, time = 1 } }
+  data.raw.technology.tech_neighbor = { type = "technology", name = "tech_neighbor", prerequisites = shared_prerequisites,
+    unit = { count = 1, ingredients = {}, time = 1 } }
+  Technology.get("tech_target"):add_prerequisite("tech-parent-2")
+  assert(#data.raw.technology.tech_neighbor.prerequisites == 1)
+end)
+
+test("technology effects distinguish full non-recipe identity and ignore presentation fields", function()
+  local shared_effects = {}
+  data.raw.technology.effect_target = { type = "technology", name = "effect_target", effects = shared_effects }
+  data.raw.technology.effect_neighbor = { type = "technology", name = "effect_neighbor", effects = shared_effects }
+  local event = { type = "unlock-space-location", planet = "planet-a", icon = "first.png" }
+  Technology.get("effect_target"):add_effect(event)
+  assert(#data.raw.technology.effect_neighbor.effects == 0)
+  Technology.get("effect_target"):add_effect({ type = "unlock-space-location", planet = "planet-b" })
+  Technology.get("effect_target"):add_effect({ type = "unlock-space-location", planet = "planet-a", icon = "second.png", hidden = true })
+  assert(#data.raw.technology.effect_target.effects == 2)
+  assert(#data.raw.technology.effect_neighbor.effects == 0)
+  data.raw.technology.effect_target.effects[3] = { type = "unlock-recipe", recipe = "tech-recipe" }
+  Technology.get("effect_target"):add_effect({ type = "unlock-recipe", recipe = "tech-recipe" })
+  assert(#data.raw.technology.effect_target.effects == 3)
+  local custom_identity = function(candidate) return candidate.planet == "planet-a" end
+  Technology.get("effect_target"):add_effect({ type = "unlock-space-location", planet = "planet-c" }, custom_identity)
+  assert(#data.raw.technology.effect_target.effects == 3)
+end)
+
+test("technology effects retain distinct non-recipe payloads", function()
+  data.raw.technology.effect_identity = { type = "technology", name = "effect_identity", effects = {} }
+  Technology.get("effect_identity"):add_effect({ type = "unlock-space-location", planet = "identity-a", icon = "first.png" })
+  Technology.get("effect_identity"):add_effect({ type = "unlock-space-location", planet = "identity-b" })
+  Technology.get("effect_identity"):add_effect({ type = "unlock-space-location", planet = "identity-a", icon = "second.png", hidden = true })
+  assert(#data.raw.technology.effect_identity.effects == 2)
+end)
+
+test("technology cost edits copy units and remove research triggers", function()
+  local shared_unit = { count = 4, ingredients = { { "automation-science-pack", 1 } }, time = 30 }
+  for _, name in ipairs({ "cost-a", "cost-b", "cost-c", "cost-d", "cost-e", "cost-f" }) do
+    data.raw.technology[name] = { type = "technology", name = name, unit = shared_unit,
+      research_trigger = { type = "craft-item", item = "gear" } }
+  end
+  Technology.get("cost-a"):set_cost(5)
+  Technology.get("cost-b"):set_cost_formula("100")
+  Technology.get("cost-c"):set_time(60)
+  Technology.get("cost-d"):set_packs({ { "automation-science-pack", 2 } })
+  Technology.get("cost-e"):set_colors("R")
+  Technology.get("cost-f"):add_pack("automation-science-pack", 3)
+  for _, name in ipairs({ "cost-a", "cost-b", "cost-c", "cost-d", "cost-e", "cost-f" }) do
+    assert(data.raw.technology[name].research_trigger == nil)
+  end
+  if shared_unit.count ~= 4 or shared_unit.ingredients[1][2] ~= 1 then error("shared technology unit was mutated") end
+  assert(data.raw.technology["cost-f"].unit.ingredients[1][2] == 3)
+end)
+
+test("technology pack edits isolate shared units", function()
+  local shared_unit = { count = 4, ingredients = { { "automation-science-pack", 1 } }, time = 30 }
+  data.raw.technology.unit_target = { type = "technology", name = "unit_target", unit = shared_unit }
+  data.raw.technology.unit_neighbor = { type = "technology", name = "unit_neighbor", unit = shared_unit }
+  Technology.get("unit_target"):add_pack("automation-science-pack", 3)
+  assert(shared_unit.ingredients[1][2] == 1 and data.raw.technology.unit_neighbor.unit.ingredients[1][2] == 1)
+end)
+
+test("recipe ingredient changes isolate shared lists and records", function()
+  local shared_entry = { "shared-iron", 1 }
+  local shared_ingredients = { shared_entry }
+  data.raw.recipe["recipe-a"] = { type = "recipe", name = "recipe-a", ingredients = shared_ingredients }
+  data.raw.recipe["recipe-b"] = { type = "recipe", name = "recipe-b", ingredients = shared_ingredients }
+  Recipe.get("recipe-a"):add_ingredient("shared-iron", 2)
+  assert(shared_entry[2] == 1 and data.raw.recipe["recipe-b"].ingredients[1][2] == 1)
+  local changed = data.raw.recipe["recipe-a"].ingredients[1]
+  assert(changed.name == "shared-iron" and changed.type == "item" and changed.amount == 3 and changed[2] == nil)
+end)
+
+test("upsert ingredient supplies the default item type", function()
+  data.raw.recipe["upsert-default-type"] = { type = "recipe", name = "upsert-default-type", ingredients = {} }
+  Recipe.get("upsert-default-type"):upsert_ingredient({ name = "normalized-copper", amount = 2 })
+  local entry = data.raw.recipe["upsert-default-type"].ingredients[1]
+  assert(entry.type == "item" and entry.name == "normalized-copper" and entry.amount == 2)
+end)
+
+test("upsert ingredient isolates shared lists and records", function()
+  local shared_entry = { name = "upsert-shared", amount = 1 }
+  local shared_ingredients = { shared_entry }
+  data.raw.recipe["upsert-target"] = { type = "recipe", name = "upsert-target", ingredients = shared_ingredients }
+  data.raw.recipe["upsert-neighbor"] = { type = "recipe", name = "upsert-neighbor", ingredients = shared_ingredients }
+  Recipe.get("upsert-target"):upsert_ingredient({ name = "upsert-shared", amount = 3 })
+  assert(shared_entry.amount == 1 and data.raw.recipe["upsert-neighbor"].ingredients[1].amount == 1)
+  assert(data.raw.recipe["upsert-target"].ingredients[1].amount == 3)
+end)
+
+test("add result isolates shared lists", function()
+  local shared_results = { { type = "item", name = "shared-product", amount = 1 } }
+  data.raw.recipe["recipe-c"] = { type = "recipe", name = "recipe-c", results = shared_results }
+  data.raw.recipe["recipe-d"] = { type = "recipe", name = "recipe-d", results = shared_results }
+  Recipe.get("recipe-c"):add_result("new-product", 1)
+  assert(#data.raw.recipe["recipe-c"].results == 2 and #data.raw.recipe["recipe-d"].results == 1)
+end)
+
+test("replace ingredient leaves absent and unrelated difficulty entries alone", function()
+  data.raw.recipe.replace_fixture = { type = "recipe", name = "replace_fixture", ingredients = { { "replace-keep", 1 } },
+    normal = { ingredients = { { "replace-old", 1 } } },
+    expensive = { ingredients = { { "replace-expensive-keep", 1 } } } }
+  Recipe.get("replace_fixture"):replace_ingredient("replace-missing", { name = "replace-new", amount = 2 })
+  assert(#data.raw.recipe.replace_fixture.ingredients == 1 and data.raw.recipe.replace_fixture.ingredients[1][1] == "replace-keep")
+  assert(#data.raw.recipe.replace_fixture.normal.ingredients == 1 and data.raw.recipe.replace_fixture.normal.ingredients[1][1] == "replace-old")
+  assert(#data.raw.recipe.replace_fixture.expensive.ingredients == 1 and data.raw.recipe.replace_fixture.expensive.ingredients[1][1] == "replace-expensive-keep")
+  Recipe.get("replace_fixture"):replace_ingredient("replace-old", { name = "replace-new", amount = 2 })
+  assert(#data.raw.recipe.replace_fixture.ingredients == 1)
+  assert(#data.raw.recipe.replace_fixture.expensive.ingredients == 1)
+  assert(data.raw.recipe.replace_fixture.normal.ingredients[1].name == "replace-new")
+end)
+
+test("unlocking an already unlocked recipe disables it and copies effects", function()
+  local shared_effects = { { type = "unlock-recipe", recipe = "unlock-fixture" } }
+  data.raw.technology.unlock_target = { type = "technology", name = "unlock_target", effects = shared_effects }
+  data.raw.technology.unlock_neighbor = { type = "technology", name = "unlock_neighbor", effects = shared_effects }
+  data.raw.recipe["unlock-fixture"] = { type = "recipe", name = "unlock-fixture", enabled = true }
+  Recipe.get("unlock-fixture"):unlock_with("unlock_target")
+  if data.raw.recipe["unlock-fixture"].enabled ~= false then error("already-unlocked recipe remained enabled") end
+  assert(#data.raw.technology.unlock_target.effects == 1 and #data.raw.technology.unlock_neighbor.effects == 1)
+  data.raw.recipe["unlock-new"] = { type = "recipe", name = "unlock-new", enabled = true }
+  Recipe.get("unlock-new"):unlock_with("unlock_target")
+  assert(#data.raw.technology.unlock_target.effects == 2 and #data.raw.technology.unlock_neighbor.effects == 1)
+end)
+
+test("unlock insertion isolates shared technology effects", function()
+  local shared_effects = {}
+  data.raw.technology.unlock_copy_target = { type = "technology", name = "unlock_copy_target", effects = shared_effects }
+  data.raw.technology.unlock_copy_neighbor = { type = "technology", name = "unlock_copy_neighbor", effects = shared_effects }
+  data.raw.recipe["unlock-copy-fixture"] = { type = "recipe", name = "unlock-copy-fixture", enabled = true }
+  Recipe.get("unlock-copy-fixture"):unlock_with("unlock_copy_target")
+  assert(#data.raw.technology.unlock_copy_target.effects == 1)
+  assert(#data.raw.technology.unlock_copy_neighbor.effects == 0)
+end)
+
+test("collections treat false fields as values", function()
+  local flags = { { enabled = false } }
+  assert(Collections.contains(flags, false, "enabled"))
+  Collections.append_unique(flags, { enabled = false }, "enabled")
+  assert(#flags == 1)
+  assert(Collections.contains({ "plain" }, "plain", "missing"))
+end)
+
+test("storage preserves false fallbacks and stored values", function()
+  storage = {}
+  local state = require("__razi_lib__/runtime/storage").namespace("false-values", {})
+  assert(state:get("absent", false) == false)
+  assert(state:update("absent-update", function(value) assert(value == false); return value end, false) == false)
+  state:set("saved-false", false)
+  assert(state:get("saved-false", true) == false)
+  assert(state:update("saved-false", function(value) assert(value == false); return value end, true) == false)
+end)
+
+test("recipe product inspection filters product type and keeps two argument behavior", function()
+  local products = { results = { { type = "fluid", name = "same-name", amount = 1 },
+    { type = "item", name = "same-name", amount = 1 }, { name = "legacy-item", amount = 1 } } }
+  assert(Recipe.produces(products, "same-name"))
+  assert(Recipe.produces(products, "same-name", "item"))
+  assert(Recipe.produces(products, "same-name", "fluid"))
+  assert(not Recipe.produces({ results = { { type = "fluid", name = "only-fluid" } } }, "only-fluid", "item"))
+  assert(Recipe.produces({ result = "legacy-result" }, "legacy-result", "item"))
+end)
+
+test("science recipe discovery skips fluids sharing item names", function()
+  data.raw.fluid = { gear = { type = "fluid", name = "gear", base_color = { r = 0, g = 0, b = 0 },
+    flow_color = { r = 0, g = 0, b = 0 }, default_temperature = 15 } }
+  data.raw.recipe["science-fluid-fixture"] = { type = "recipe", name = "science-fluid-fixture", ingredients = {
+    { type = "fluid", name = "gear", amount = 1 } } }
+  local found = Science.collect_from_recipes({ "science-fluid-fixture" })
+  assert(#found == 0)
+end)
+
+test("recipe freshness normalization copies shared product lists", function()
+  local shared_results = { { type = "item", name = "fresh-product", amount = 1 } }
+  local fresh = { type = "recipe", name = "fresh-fixture", results = shared_results, result_is_always_fresh = true }
+  local ordinary = { type = "recipe", name = "ordinary-fixture", results = shared_results, result_is_always_fresh = false }
+  Recipe.normalize_2_1(fresh)
+  Recipe.normalize_2_1(ordinary)
+  assert(fresh.results[1].always_fresh == true)
+  assert(ordinary.results[1].always_fresh == false)
+  assert(shared_results[1].always_fresh == nil)
+end)
+
+test("recipe freshness normalization leaves absent results absent", function()
+  local recipe = { type = "recipe", name = "freshness-without-results", result_is_always_fresh = true }
+  Recipe.normalize_2_1(recipe)
+  assert(recipe.results == nil)
+end)
+
+test("copying sparse prototype lists preserves entries", function()
+  local sparse_ingredients = { "sparse-a", [3] = "sparse-c", [4] = "sparse-d" }
+  data.raw.recipe["sparse-recipe"] = { type = "recipe", name = "sparse-recipe", ingredients = sparse_ingredients }
+  Recipe.get("sparse-recipe"):upsert_ingredient({ name = "sparse-new", amount = 1 })
+  assert(data.raw.recipe["sparse-recipe"].ingredients[1] == "sparse-a")
+  assert(data.raw.recipe["sparse-recipe"].ingredients[3] == "sparse-c")
+  assert(data.raw.recipe["sparse-recipe"].ingredients[4] == "sparse-d")
+
+  local technology_list = { "sparse-a", [3] = "sparse-c", [4] = "sparse-d" }
+  local technologies = {
+    sparse_target = { prerequisites = technology_list },
+    sparse_parent = { prerequisites = {} },
+  }
+  assert(Graph.add_prerequisite(technologies, "sparse_target", "sparse_parent"))
+  assert(technologies.sparse_target.prerequisites[1] == "sparse-a")
+  if technologies.sparse_target.prerequisites[3] ~= "sparse-c" then error("graph copy lost sparse index 3") end
+  if technologies.sparse_target.prerequisites[4] ~= "sparse-d" then error("graph copy lost sparse index 4") end
+
+  data.raw.technology.sparse_technology = { type = "technology", name = "sparse_technology",
+    prerequisites = { "sparse-a", [3] = "sparse-c", [4] = "sparse-d" } }
+  Technology.get("sparse_technology"):add_prerequisite("sparse-new")
+  assert(data.raw.technology.sparse_technology.prerequisites[1] == "sparse-a")
+  assert(data.raw.technology.sparse_technology.prerequisites[3] == "sparse-c")
+  assert(data.raw.technology.sparse_technology.prerequisites[4] == "sparse-d")
+end)
+
 io.write(("RAZI Library: %d tests passed\n"):format(passed))

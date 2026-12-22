@@ -45,6 +45,8 @@ Wrappers proxy ordinary prototype fields, so `Recipe.get("x").ingredients` works
 
 Ingredient and category setters apply to normal and expensive variants when they exist. Product normalization migrates legacy probability and freshness fields to Factorio 2.1's product-level representation.
 
+`replace_ingredient` changes only variants containing the old ingredient. `produces(recipe, name, product_type)` optionally filters by product type.
+
 ### `lib/technology`
 
 - `get`, `optional`, `exists`, `first_existing`, `first_existing_name`, `clone`, `register_science`
@@ -53,6 +55,8 @@ Ingredient and category setters apply to normal and expensive variants when they
 - `set_prerequisites`, `add_prerequisite`, `has_prerequisite`, `remove_prerequisite`, `set_infinite`
 
 Built-in science codes: `R G B M P Y W V F A C S`.
+
+Technology cost methods clear `research_trigger`.
 
 ### `lib/science`
 

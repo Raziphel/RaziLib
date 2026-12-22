@@ -14,7 +14,8 @@ function Storage.namespace(name, defaults)
   function namespace:get(key, fallback)
     local state = self:ensure()
     local value = state[key]
-    return value == nil and fallback or value
+    if value == nil then return fallback end
+    return value
   end
 
   function namespace:set(key, value)
@@ -24,7 +25,9 @@ function Storage.namespace(name, defaults)
 
   function namespace:update(key, updater, fallback)
     local state = self:ensure()
-    state[key] = updater(state[key] == nil and fallback or state[key])
+    local value = state[key]
+    if value == nil then value = fallback end
+    state[key] = updater(value)
     return state[key]
   end
 
