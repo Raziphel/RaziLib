@@ -63,7 +63,9 @@ function Science.collect_from_recipes(recipe_names)
     local recipe = Prototype.raw("recipe", recipe_name)
     for _, ingredient in ipairs(recipe and recipe.ingredients or {}) do
       local name = entry_name(ingredient)
-      if name and Science.exists(name) then Collections.append_unique(names, name) end
+      if (ingredient.type or "item") ~= "fluid" and name and Science.exists(name) then
+        Collections.append_unique(names, name)
+      end
     end
   end
   return names
